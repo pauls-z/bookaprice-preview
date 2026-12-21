@@ -84,7 +84,10 @@ var Logic = (function () {
   }
 
   // "Show more": which rows wait behind the button, for phones and for wider screens.
-  function late(i, total) { return { phone: total > FIRST_PHONE + 2 && i >= FIRST_PHONE, desktop: total > FIRST_DESKTOP + 2 && i >= FIRST_DESKTOP }; }
+  function late(i, total, few) {
+    var p = few ? 4 : FIRST_PHONE, d = few ? 6 : FIRST_DESKTOP;
+    return { phone: total > p + 2 && i >= p, desktop: total > d + 2 && i >= d };
+  }
 
   function kmText(n, lang) {
     var t = n.km >= 9.95 ? String(Math.round(n.km)) : Math.max(n.km, 0.1).toFixed(1);
@@ -197,7 +200,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   var listEl = $('#list'), li = rows.map(function (r) { return document.getElementById('r' + r.i); });
   var priced = rows.slice(0, D.nPriced), bare = rows.slice(D.nPriced);
   var places = D.places.map(function (p) { return { id: p[0], name: p[1], lat: p[2], lon: p[3] }; });
-  var state = { opt: D.opts[0], sort: 'price', place: places[0] || null, online: false, slots: false, open: false, view: 'list' };
+  var state = { opt: D.opts[0], sort: 'price', place: places[0] || null, online: false, slots: false, open: false, openBare: false, view: 'list' };
   var KEY = 'place';
 
   // An area is kept by its id, a typed address as text and coordinates; the own location never.
@@ -218,6 +221,22 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if (r.n) $('.addr', el).textContent = n ? fill(T.branchesNear, { n: r.n, a: n.at[3] }) : fill(T.branches, { n: r.n });
   }
 
+  // Long lists show their first rows and a "show more" button. How many depends on the screen.
+  function fold(list, more, open, few) {
+    var n = { phone: 0, desktop: 0 };
+    list.forEach(function (r, i) {
+      var l = open ? {} : Logic.late(i, list.length, few), el = li[r.i];
+      el.classList.toggle('late-phone', Boolean(l.phone));
+      el.classList.toggle('late-wide', Boolean(l.desktop));
+      if (l.phone) n.phone++;
+      if (l.desktop) n.desktop++;
+    });
+    more.hidden = !n.phone && !n.desktop;
+    more.classList.toggle('phone-only', n.phone > 0 && !n.desktop);
+    $('.on-phone', more).textContent = fill(T.showMore, { n: n.phone });
+    $('.on-wide', more).textContent = fill(T.showMore, { n: n.desktop });
+  }
+
   function render() {
     var shown = Logic.order(priced, state).filter(function (r) { return Logic.matches(r, state); });
     var bareShown = bare.filter(function (r) { return Logic.matches(r, state); });
@@ -229,23 +248,16 @@ if (typeof module !== 'undefined') module.exports = Logic;
       var ask = $('#ask');
       priced.forEach(function (r) { li[r.i].hidden = shown.indexOf(r) < 0; });
       shown.forEach(function (r, i) {
-        var l = state.open ? {} : Logic.late(i, shown.length), el = li[r.i];
-        el.classList.toggle('late-phone', Boolean(l.phone));
-        el.classList.toggle('late-wide', Boolean(l.desktop));
-        listEl.appendChild(el);
+        listEl.appendChild(li[r.i]);
         if (ask && i === Math.min(3, shown.length - 1)) listEl.appendChild(ask);
       });
-      var hiddenBy = function (k) { return state.open ? 0 : shown.filter(function (r, i) { return Logic.late(i, shown.length)[k]; }).length; };
-      var phone = hiddenBy('phone'), wide = hiddenBy('desktop'), more = $('#more');
-      more.hidden = !phone && !wide;
-      more.classList.toggle('phone-only', phone > 0 && !wide);
-      $('.on-phone', more).textContent = fill(T.showMore, { n: phone });
-      $('.on-wide', more).textContent = fill(T.showMore, { n: wide });
+      fold(shown, $('#more'), state.open);
       $('#table').hidden = !shown.length;
     }
     if (bare.length) {
       Logic.order(bare, { opt: state.opt, place: state.place, sort: state.sort === 'price' ? 'near' : state.sort }).forEach(function (r) { $('#bare').appendChild(li[r.i]); });
       bare.forEach(function (r) { li[r.i].hidden = bareShown.indexOf(r) < 0; });
+      fold(Logic.order(bareShown, { opt: state.opt, place: state.place, sort: state.sort === 'price' ? 'near' : state.sort }), $('#more-bare'), state.openBare, true);
       $('#none').hidden = !bareShown.length;
     }
     $('#nomatch').hidden = shown.length + bareShown.length > 0;
@@ -295,13 +307,15 @@ if (typeof module !== 'undefined') module.exports = Logic;
   });
   $('#sort').addEventListener('change', function () { set({ sort: this.value }); });
   $('#clear').addEventListener('click', function () { set({ online: false, slots: false }); });
-  if ($('#more')) {
-    $('#more').addEventListener('click', function () {
-      var first = $$('.row:not([hidden])', listEl).filter(function (el) { return !el.offsetParent; })[0];
-      set({ open: true });
+  [['#more', '#list', 'open'], ['#more-bare', '#bare', 'openBare']].forEach(function (x) {
+    if (!$(x[0])) return;
+    $(x[0]).addEventListener('click', function () {
+      var first = $$(x[1] + '>li:not([hidden])').filter(function (el) { return !el.offsetParent; })[0], change = {};
+      change[x[2]] = true;
+      set(change);
       if (first) { first.tabIndex = -1; first.focus({ preventScroll: true }); }
     });
-  }
+  });
 
   // "How we know" opens the panel inside the row (or inside the card on the map).
   function toggle(a, open) {
