@@ -96,7 +96,50 @@ var Logic = (function () {
   // Letters without marks, for searching: "Āgenskalns" is found by "agens".
   function plain(s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
 
-  return { km: km, nearest: nearest, price: price, comparable: comparable, stats: stats, order: order, matches: matches, picks: picks, pickHtml: pickHtml, late: late, kmText: kmText, plural: plural, fill: fill, plain: plain };
+  // ---------- Street search ----------
+  // book = { areas: ["", "Mārupe", …], streets: [[name, area, odd side, even side], …] } from
+  // scripts/streets.js. A side is [number, lat, lon, number, lat, lon, …] in ten-thousandths of a degree.
+  function between(side, nr) {
+    for (var i = 0; i + 5 < side.length && side[i + 3] < nr; i += 3);
+    var a = side.slice(i, i + 3), b = side.length > i + 3 ? side.slice(i + 3, i + 6) : a;
+    var f = b[0] === a[0] ? 0 : Math.max(0, Math.min(1, (nr - a[0]) / (b[0] - a[0])));
+    return { lat: 56 + (a[1] + (b[1] - a[1]) * f) / 1e4, lon: 23 + (a[2] + (b[2] - a[2]) * f) / 1e4 };
+  }
+  // Where a house number is; without a number, the middle of the street.
+  function house(street, nr) {
+    var odd = street[2], even = street[3], side = nr % 2 ? odd : even;
+    if (!side.length) side = side === odd ? even : odd;
+    if (nr) return between(side, nr);
+    side = odd.length > even.length ? odd : even;
+    var m = Math.floor(side.length / 6) * 3;
+    return { lat: 56 + side[m + 1] / 1e4, lon: 23 + side[m + 2] / 1e4 };
+  }
+  // "brivibas 201" finds "Brīvības gatve 201". Every word must start a word of the street or its area.
+  function streets(book, text, max) {
+    var words = plain(text).split(/[\s,.;/-]+/).filter(function (w) { return w && !/^(lv|k|\d{4})$/.test(w); });
+    if (!words.join('').match(/[a-z]{2}|\d+[a-z ]/)) return [];
+    var found = [];
+    book.streets.forEach(function (s) {
+      var name = plain(s[0]).split(/[\s.-]+/), area = s[1] ? plain(book.areas[s[1]]).split(/\s+/) : ['riga'], nr = 0, hits = 0, whole = 0, rest = name.slice();
+      for (var i = 0; i < words.length; i++) {
+        var w = words[i], at = -1;
+        for (var j = 0; j < rest.length && at < 0; j++) if (rest[j] === w || (!/^\d/.test(w) && rest[j].indexOf(w) === 0)) at = j;
+        if (at >= 0) { if (!/^(iela|gatve|prospekts|bulvaris|dambis|cels)$/.test(w)) { hits++; if (rest[at] === w) whole = 1; } rest.splice(at, 1); } else if (/^\d+[a-z]?$/.test(w) && hits) { if (!nr) nr = w; } else if (!area.some(function (a) { return a.indexOf(w) === 0; })) return;
+      }
+      if (hits) found.push({ s: s, nr: nr, rank: (name[0].indexOf(words[0]) === 0 ? 0 : 1) + (rest.length > 1 ? 1 : 0) + (s[1] ? 0.5 : 0) - whole * 1.5 });
+    });
+    // "Brīvības 201" is on Brīvības gatve: streets that end long before the number are left out
+    var last = function (s) { return Math.max(s[2][s[2].length - 3] || 0, s[3][s[3].length - 3] || 0); };
+    var fits = found.filter(function (f) { return !f.nr || parseInt(f.nr, 10) <= last(f.s) + 2; });
+    if (fits.length) found = fits; else found.forEach(function (f) { f.nr = 0; });
+    found.sort(function (a, b) { return a.rank - b.rank || a.s[0].length - b.s[0].length || a.s[0].localeCompare(b.s[0], 'lv'); });
+    return found.slice(0, max).map(function (f) {
+      var p = house(f.s, parseInt(f.nr, 10) || 0);
+      return { name: f.s[0] + (f.nr ? ' ' + f.nr.toUpperCase() : ''), area: book.areas[f.s[1]], lat: p.lat, lon: p.lon };
+    });
+  }
+
+  return { house: house, streets: streets, km: km, nearest: nearest, price: price, comparable: comparable, stats: stats, order: order, matches: matches, picks: picks, pickHtml: pickHtml, late: late, kmText: kmText, plural: plural, fill: fill, plain: plain };
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
 // Page behaviour. The pages work without it; this adds sorting, filters, distances from another
@@ -157,11 +200,13 @@ if (typeof module !== 'undefined') module.exports = Logic;
   var state = { opt: D.opts[0], sort: 'price', place: places[0] || null, online: false, slots: false, open: false, view: 'list' };
   var KEY = 'place';
 
+  // An area is kept by its id, a typed address as text and coordinates; the own location never.
   function remember(id) { try { if (id) localStorage.setItem(KEY, id); else localStorage.removeItem(KEY); } catch (e) { /* storage is off */ } }
   function recalled() {
     try {
       var id = localStorage.getItem(KEY);
       if (id === 'off') return null;
+      if (id && id.charAt(0) === '{') { var a = JSON.parse(id); return isFinite(a.lat) && isFinite(a.lon) && a.name ? { id: 'typed', name: String(a.name), lat: a.lat, lon: a.lon } : places[0]; }
       return places.filter(function (p) { return p.id === id; })[0] || places[0];
     } catch (e) { return places[0]; }
   }
@@ -223,12 +268,10 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if (!D.visit) {
       var name = state.place && state.place.name;
       $('#sort option[value=near]').disabled = !state.place;
-      $('.chip.place').classList.toggle('on', Boolean(state.place));
+      $('.place-bar .field').classList.toggle('on', Boolean(state.place));
+      $('#near').setAttribute('aria-pressed', String(Boolean(state.place && state.place.id === 'me')));
       $('#place span').textContent = name || T.placeChoose;
-      $('#place').setAttribute('aria-label', name ? fill(T.placeChange, { place: name }) : T.placeChoose);
       $('#place-clear').hidden = !state.place;
-      var from = $('.from-place');
-      from.textContent = name ? fill(T.fromPlace, { place: name }) : '';
       $('#dist-head').textContent = name ? T.colDistance : '';
       $$('[data-place]').forEach(function (b) { b.setAttribute('aria-pressed', String(places[b.dataset.place] === state.place)); });
       $$('[data-view]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.view === state.view)); });
@@ -295,42 +338,70 @@ if (typeof module !== 'undefined') module.exports = Logic;
 
   // ---------- Place picker ----------
   if (!D.visit) {
-    var dlg = $('#places'), note = $('#geo-note'), find2 = $('#place-search');
-    var filterAreas = function () {
-      var w = Logic.plain(find2.value.trim()), any = false;
+    var dlg = $('#places'), note = $('#geo-note'), find2 = $('#place-search'), book = null, asked = false, hits = [];
+    // The street list (about 90 KB) is fetched from this site when the search is opened. What is typed
+    // is looked up here and sent nowhere.
+    var loadStreets = function () {
+      if (!D.streets || asked) return;
+      asked = true;
+      fetch(D.streets).then(function (r) { if (!r.ok) throw r; return r.json(); }).then(function (j) { book = j; filterPlaces(); }, function () { asked = false; D.streets = ''; filterPlaces(); });
+    };
+    var filterPlaces = function () {
+      var typed = find2.value.trim(), w = Logic.plain(typed), any = false;
       $$('[data-place]').forEach(function (b) {
         var hit = w ? Logic.plain(b.textContent).indexOf(w) >= 0 : !b.classList.contains('extra');
         b.hidden = !hit;
         any = any || hit;
       });
-      $('#place-none').hidden = any;
+      hits = w && book ? Logic.streets(book, typed, 6) : [];
+      $('#streets').innerHTML = hits.map(function (h, i) { return '<li><button type="button" data-street="' + i + '"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-pin"/></svg><span>' + esc(h.name) + (h.area ? '<small>' + esc(h.area) + '</small>' : '') + '</span></button></li>'; }).join('');
+      var wait = Boolean(w.length > 1 && D.streets && !book);
+      $('#streets-wait').hidden = !wait;
+      $('#found').hidden = !hits.length && !wait;
+      $('#geo-box').hidden = Boolean(w);
+      dlg.classList.toggle('typing', Boolean(w));
+      $('#areas-title').hidden = !any;
+      $('#place-none').hidden = any || hits.length > 0 || wait;
     };
-    $('#place').addEventListener('click', function () {
-      find2.value = ''; filterAreas();
-      note.textContent = T.placeGeoNote; note.classList.remove('warn');
-      dlg.showModal();
-    });
+    var openPlaces = function (failed) {
+      find2.value = ''; filterPlaces();
+      note.textContent = failed ? T.placeFailed : T.placeGeoNote; note.classList.toggle('warn', Boolean(failed));
+      if (!dlg.open) dlg.showModal();
+      loadStreets();
+    };
+    var choose = function (p) { remember(p.id === 'typed' ? JSON.stringify({ name: p.name, lat: p.lat, lon: p.lon }) : p.id); dlg.close(); set({ place: p }); };
+    // Used on this page only: never sent and never stored.
+    var locate = function (done, failed) {
+      if (!navigator.geolocation) return failed();
+      navigator.geolocation.getCurrentPosition(function (pos) {
+        done({ id: 'me', name: T.placeMe, lat: pos.coords.latitude, lon: pos.coords.longitude });
+      }, failed, { timeout: 10000, maximumAge: 300000 });
+    };
+    $('#place').addEventListener('click', function () { openPlaces(); });
     $('#place-clear').addEventListener('click', function () { remember('off'); set({ place: null }); $('#place').focus(); });
-    find2.addEventListener('input', filterAreas);
+    $('#near').addEventListener('click', function () {
+      var near = this, text = $('span', near);
+      if (near.getAttribute('aria-busy')) return;
+      near.setAttribute('aria-busy', 'true'); text.textContent = T.placeWait;
+      var stop = function () { near.removeAttribute('aria-busy'); text.textContent = T.placeNear; };
+      locate(function (p) { stop(); set({ place: p, sort: 'near' }); }, function () { stop(); openPlaces(true); });
+    });
+    find2.addEventListener('input', filterPlaces);
     find2.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter') return;
       e.preventDefault();
-      var hit = $('[data-place]:not([hidden])');
+      var hit = $('[data-place]:not([hidden])') || $('[data-street]');
       if (hit && find2.value.trim()) hit.click();
     });
-    $$('[data-place]').forEach(function (b) {
-      b.addEventListener('click', function () { var p = places[b.dataset.place]; remember(p.id); dlg.close(); set({ place: p }); });
+    $$('[data-place]').forEach(function (b) { b.addEventListener('click', function () { choose(places[b.dataset.place]); }); });
+    $('#streets').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-street]'), h = b && hits[b.dataset.street];
+      if (h) choose({ id: 'typed', name: h.name + (h.area ? ', ' + h.area : ''), lat: h.lat, lon: h.lon });
     });
     dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
     $('#geo').addEventListener('click', function () {
-      var failed = function () { note.textContent = T.placeFailed; note.classList.add('warn'); };
-      if (!navigator.geolocation) return failed();
       note.textContent = T.placeWait; note.classList.remove('warn');
-      navigator.geolocation.getCurrentPosition(function (pos) {
-        // used on this page only: never sent and never stored
-        dlg.close();
-        set({ place: { id: 'me', name: T.placeMe, lat: pos.coords.latitude, lon: pos.coords.longitude } });
-      }, failed, { timeout: 10000, maximumAge: 300000 });
+      locate(function (p) { dlg.close(); set({ place: p }); }, function () { note.textContent = T.placeFailed; note.classList.add('warn'); });
     });
     $$('[data-view]').forEach(function (b) {
       b.addEventListener('click', function () {
