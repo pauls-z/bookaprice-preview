@@ -175,6 +175,7 @@ h1 .in{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50
 .price{grid-area:price;text-align:right;max-width:176px}
 .price .amount{display:block;font-size:22px;line-height:1.25;white-space:nowrap}
 .price small{display:block;font-size:14px;line-height:1.4;color:var(--muted)}
+.price .nb{white-space:nowrap}
 .price .lack{display:block;font-size:14px;line-height:1.35;color:var(--ink)}
 .price>div+div{margin-top:8px}
 .js .price>div+div{margin-top:0}
