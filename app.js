@@ -50,7 +50,11 @@ var Logic = (function () {
       return cheap(a, b);
     });
   }
-  function matches(row, f) { return !(f.online && row.b < 1) && !(f.slots && row.b < 2); }
+  // f.facts: ids of facts that a row must all have ("No appointment needed").
+  function matches(row, f) {
+    return !(f.online && row.b < 1) && !(f.slots && row.b < 2)
+      && (f.facts || []).every(function (id) { return (row.f || []).indexOf(id) >= 0; });
+  }
 
   // Quick picks, worked out only from price, distance and booking type. One provider can win in
   // several ways; it then gets one card with all its reasons.
@@ -174,6 +178,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       if (!hits.length) hits = having(words.map(root));
       var none = words.length > 0 && !hits.length;
       tiles.forEach(function (t) { t.hidden = !none && hits.indexOf(t) < 0; });
+      $('#popular').hidden = words.length > 0 && !none; // its services are in the groups below too
       $$('.group').forEach(function (g) { g.hidden = !$('.tile:not([hidden])', g); });
       $('#nomatch').hidden = !none;
       var was = document.body.classList.contains('searching'), now = words.length > 0 && !none;
@@ -200,7 +205,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   var listEl = $('#list'), li = rows.map(function (r) { return document.getElementById('r' + r.i); });
   var priced = rows.slice(0, D.nPriced), bare = rows.slice(D.nPriced);
   var places = D.places.map(function (p) { return { id: p[0], name: p[1], lat: p[2], lon: p[3] }; });
-  var state = { opt: D.opts[0], sort: 'price', place: places[0] || null, online: false, slots: false, open: false, openBare: false, view: 'list' };
+  var state = { opt: D.opts[0], sort: 'price', place: places[0] || null, online: false, slots: false, facts: [], open: false, openBare: false, view: 'list' };
   var KEY = 'place';
 
   // An area is kept by its id, a typed address as text and coordinates; the own location never.
@@ -240,7 +245,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   function render() {
     var shown = Logic.order(priced, state).filter(function (r) { return Logic.matches(r, state); });
     var bareShown = bare.filter(function (r) { return Logic.matches(r, state); });
-    var filtered = state.online || state.slots;
+    var filtered = state.online || state.slots || state.facts.length > 0;
     rows.forEach(placeText);
 
     // the list, with the request note kept after the fourth row
@@ -275,6 +280,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     var withPrice = shown.filter(function (r) { return Logic.price(r, state.opt) !== null; }).length;
     $('#count').textContent = filtered ? fill(T.countShown, { n: shown.length + bareShown.length, m: rows.length }) : fill(T.countAll, { n: withPrice, m: rows.length });
     $$('[data-filter]').forEach(function (b) { b.setAttribute('aria-pressed', String(state[b.dataset.filter])); });
+    $$('[data-fact]').forEach(function (b) { b.setAttribute('aria-pressed', String(state.facts.indexOf(b.dataset.fact) >= 0)); });
     var sort = $('#sort');
     sort.value = state.sort;
     if (!D.visit) {
@@ -305,8 +311,14 @@ if (typeof module !== 'undefined') module.exports = Logic;
       set(c);
     });
   });
+  $$('[data-fact]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var id = b.dataset.fact, on = state.facts.indexOf(id) >= 0;
+      set({ facts: on ? state.facts.filter(function (f) { return f !== id; }) : state.facts.concat(id) });
+    });
+  });
   $('#sort').addEventListener('change', function () { set({ sort: this.value }); });
-  $('#clear').addEventListener('click', function () { set({ online: false, slots: false }); });
+  $('#clear').addEventListener('click', function () { set({ online: false, slots: false, facts: [] }); });
   [['#more', '#list', 'open'], ['#more-bare', '#bare', 'openBare']].forEach(function (x) {
     if (!$(x[0])) return;
     $(x[0]).addEventListener('click', function () {
@@ -340,7 +352,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   // From a quick pick to its row, whatever is filtered or folded away.
   function go(i) {
     var r = rows[i];
-    set({ view: 'list', open: state.open || !li[i].offsetParent, online: state.online && Logic.matches(r, { online: true }), slots: state.slots && Logic.matches(r, { slots: true }) });
+    set({ view: 'list', open: state.open || !li[i].offsetParent, online: state.online && Logic.matches(r, { online: true }), slots: state.slots && Logic.matches(r, { slots: true }), facts: Logic.matches(r, { facts: state.facts }) ? state.facts : [] });
     var el = li[i];
     el.tabIndex = -1;
     el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -514,7 +526,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
             drawn.push(d);
           });
         });
-        var key = JSON.stringify([state.place && [state.place.lat, state.place.lon], state.online, state.slots]);
+        var key = JSON.stringify([state.place && [state.place.lat, state.place.lon], state.online, state.slots, state.facts]);
         if (fresh || draw.key !== key) {
           draw.key = key;
           var near = drawn.filter(function (d) { return state.place && Logic.km(state.place.lat, state.place.lon, d.at[0], d.at[1]) <= 7; });
