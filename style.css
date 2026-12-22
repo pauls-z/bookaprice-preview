@@ -228,8 +228,9 @@ h1 .in{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50
 .none .line{flex-wrap:wrap}
 .none .line p{color:var(--muted);font-size:15px;margin-top:2px}
 #bare{display:grid;gap:10px;margin-top:14px}
-.bare{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;padding:12px 14px;border-radius:14px;background:#fff;border:1px solid var(--line)}
+.bare{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;align-content:start;gap:3px 12px;padding:12px 14px;border-radius:14px;background:#fff;border:1px solid var(--line)}
 .bare>*{grid-area:auto;grid-column:1}
+.bare .ticks{grid-column:1/-1}
 .bare .act{grid-column:2;grid-row:1/4;margin:0;align-self:center}
 .bare .call ul{left:auto;right:0}
 @media (max-width:419px){.bare .act{grid-column:1/-1;grid-row:auto;justify-self:start;margin-top:6px}.bare .call ul{left:0;right:auto}}
