@@ -7,6 +7,7 @@
 //   at  addresses: [lat, lon, exact (1 or 0), text]
 //   p   prices by option: { steel: [value, comparable (1 or 0), highest] }; a missing option = no price for it.
 //       highest = the most it can cost; 0 for a price that starts "from"
+//   h   opening hours, Monday first: [[540, 1200], …] in minutes, [] = closed, null = not known
 //   g   Google's rating: [stars, number of ratings]
 var Logic = (function () {
   'use strict';
@@ -47,6 +48,47 @@ var Logic = (function () {
   // A price next to the typical one: low, middle or high. Up to 15 % either way is "middle".
   function level(value, typical) { return value <= typical * 0.85 ? 'low' : value >= typical * 1.15 ? 'high' : 'mid'; }
 
+  // ---------- Opening hours ----------
+  // The time in Latvia, wherever the visitor is: { day: 0 = Monday, min, holiday(days from today) }.
+  function clock(date) {
+    var p = {};
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Riga', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+      .formatToParts(date).forEach(function (x) { p[x.type] = Number(x.value); });
+    var at = Date.UTC(p.year, p.month - 1, p.day);
+    return { day: (new Date(at).getUTCDay() + 6) % 7, min: p.hour * 60 + p.minute, holiday: function (n) { return holiday(new Date(at + (n || 0) * 864e5)); } };
+  }
+  // Latvian public holidays, when published hours often do not hold.
+  function holiday(d) {
+    var y = d.getUTCFullYear(), md = (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+    if ([101, 501, 504, 623, 624, 1118, 1224, 1225, 1226, 1231].indexOf(md) >= 0) return true;
+    // 4 May and 18 November on a weekend: the next Monday is off
+    if (d.getUTCDay() === 1 && [505, 506, 1119, 1120].indexOf(md) >= 0) return true;
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, e = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+    var l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - e - c % 4) % 7, m = Math.floor((a + 11 * e + 22 * l) / 451), n = e + l - 7 * m + 114;
+    var days = Math.round((d.getTime() - Date.UTC(y, Math.floor(n / 31) - 1, n % 31 + 1)) / 864e5); // from Easter Sunday
+    return days === -2 || days === 0 || days === 1;
+  }
+  function hm(min) { return Math.floor(min / 60) + ':' + ('0' + min % 60).slice(-2); }
+  function hoursText(day) { return day.map(function (x) { return hm(x[0]) + '–' + hm(x[1]); }).join(', '); }
+  // What to say about a row now: { open, k: text key, t: time, d: day } or null when today's hours are not known.
+  function status(h, now) {
+    var today = h && h[now.day];
+    if (!today) return null;
+    if (now.holiday(0)) return today.length ? { open: false, k: 'usual', t: hoursText(today) } : null;
+    var i, x;
+    for (i = 0; i < today.length; i++) {
+      x = today[i];
+      if (now.min >= x[0] && now.min < x[1]) return x[0] === 0 && x[1] === 1440 ? { open: true, k: 'always' } : { open: true, k: 'until', t: hm(x[1]) };
+      if (now.min < x[0]) return { open: false, k: 'today', t: hm(x[0]) };
+    }
+    for (i = 1; i < 8; i++) {
+      x = h[(now.day + i) % 7];
+      if (!x || now.holiday(i)) break;
+      if (x.length) return { open: false, k: i === 1 ? 'tomorrow' : 'on', t: hm(x[0][0]), d: (now.day + i) % 7 };
+    }
+    return { open: false, k: 'closed' };
+  }
+
   // The rows in the chosen order. Price: comparable prices first, then prices in another unit, then
   // rows without a price for this option. Equal prices: the nearer one first.
   function order(rows, s) {
@@ -64,6 +106,7 @@ var Logic = (function () {
   // f.facts: ids of facts that a row must all have ("No appointment needed").
   function matches(row, f) {
     return !(f.online && row.b < 1) && !(f.slots && row.b < 2) && !(f.top && !rated(row, 4.5, 10))
+      && !(f.now && !(status(row.h, f.clock) || {}).open)
       && (f.facts || []).every(function (id) { return (row.f || []).indexOf(id) >= 0; });
   }
 
@@ -165,7 +208,7 @@ var Logic = (function () {
     });
   }
 
-  return { house: house, streets: streets, km: km, nearest: nearest, price: price, comparable: comparable, stats: stats, order: order, matches: matches, level: level, picks: picks, pickHtml: pickHtml, late: late, kmText: kmText, plural: plural, fill: fill, plain: plain };
+  return { house: house, streets: streets, km: km, nearest: nearest, price: price, comparable: comparable, stats: stats, order: order, matches: matches, level: level, clock: clock, status: status, hoursText: hoursText, picks: picks, pickHtml: pickHtml, late: late, kmText: kmText, plural: plural, fill: fill, plain: plain };
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
 // Page behaviour. The pages work without it; this adds sorting, filters, distances from another
@@ -224,8 +267,8 @@ if (typeof module !== 'undefined') module.exports = Logic;
   var listEl = $('#list'), li = rows.map(function (r) { return document.getElementById('r' + r.i); });
   var priced = rows.slice(0, D.nPriced), bare = rows.slice(D.nPriced);
   var places = D.places.map(function (p) { return { id: p[0], name: p[1], lat: p[2], lon: p[3] }; });
-  var state = { opt: D.opts[0], sort: 'price', place: places[0] || null, online: false, slots: false, top: false, facts: [], open: false, openBare: false, view: 'list' };
-  var KEY = 'place';
+  var state = { opt: D.opts[0], sort: D.visit ? 'price' : 'near', place: places[0] || null, online: false, slots: false, top: false, now: false, facts: [], open: false, openBare: false, view: 'list' };
+  var KEY = 'place', sorted = false, asking = false;
 
   // An area is kept by its id, a typed address as text and coordinates; the own location never.
   function remember(id) { try { if (id) localStorage.setItem(KEY, id); else localStorage.removeItem(KEY); } catch (e) { /* storage is off */ } }
@@ -261,12 +304,23 @@ if (typeof module !== 'undefined') module.exports = Logic;
     $('.on-wide', more).textContent = fill(T.showMore, { n: n.desktop });
   }
 
+  // "Open until 20:00", by the clock in Latvia.
+  function hoursLine(r) {
+    var s = Logic.status(r.h, state.clock), el = $('.hrs', li[r.i]);
+    if (!el) return;
+    el.textContent = s ? fill(T.hours[s.k], { t: s.t, d: s.d === undefined ? '' : T.onDays[s.d] }) : '';
+    el.classList.toggle('open-now', Boolean(s && s.open));
+  }
+
   function render() {
+    state.clock = Logic.clock(new Date());
+    if (state.clock.holiday(0)) state.now = false; // on public holidays the usual hours prove nothing
     if (state.view === 'map') state.top = false; // Google's ratings may not be used next to a map
     var shown = Logic.order(priced, state).filter(function (r) { return Logic.matches(r, state); });
     var bareShown = bare.filter(function (r) { return Logic.matches(r, state); });
-    var filtered = state.online || state.slots || state.top || state.facts.length > 0;
+    var filtered = state.online || state.slots || state.top || state.now || state.facts.length > 0;
     rows.forEach(placeText);
+    rows.forEach(hoursLine);
 
     // the list, with the request note kept after the fourth row
     if (listEl) {
@@ -300,6 +354,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     var withPrice = shown.filter(function (r) { return Logic.price(r, state.opt) !== null; }).length;
     $('#count').textContent = filtered ? fill(T.countShown, { n: shown.length + bareShown.length, m: rows.length }) : fill(T.countAll, { n: withPrice, m: rows.length });
     $$('[data-filter]').forEach(function (b) { b.setAttribute('aria-pressed', String(state[b.dataset.filter])); });
+    if ($('[data-filter=now]')) $('[data-filter=now]').hidden = state.clock.holiday(0);
     if ($('[data-filter=top]')) $('[data-filter=top]').hidden = state.view === 'map';
     $$('[data-fact]').forEach(function (b) { b.setAttribute('aria-pressed', String(state.facts.indexOf(b.dataset.fact) >= 0)); });
     var sort = $('#sort');
@@ -310,6 +365,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       $('.place-bar .field').classList.toggle('on', Boolean(state.place));
       $('#near').setAttribute('aria-pressed', String(Boolean(state.place && state.place.id === 'me')));
       $('#place span').textContent = name || T.placeChoose;
+      $('#ask-place').hidden = !asking;
       $('#place-clear').hidden = !state.place;
       $('#dist-head').textContent = name ? T.colDistance : '';
       $$('[data-place]').forEach(function (b) { b.setAttribute('aria-pressed', String(places[b.dataset.place] === state.place)); });
@@ -319,9 +375,11 @@ if (typeof module !== 'undefined') module.exports = Logic;
       if (state.view === 'map') MapView.draw(shown.concat(bareShown));
     }
   }
+  // The nearest come first, unless the visitor chose another order.
   function set(change) {
+    if (change.sort) sorted = true;
     for (var k in change) state[k] = change[k];
-    if (!state.place && state.sort === 'near') state.sort = 'price';
+    if (!state.place && state.sort === 'near') { state.sort = 'price'; sorted = false; } else if (change.place && !sorted) state.sort = 'near';
     render();
   }
 
@@ -339,7 +397,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     });
   });
   $('#sort').addEventListener('change', function () { set({ sort: this.value }); });
-  $('#clear').addEventListener('click', function () { set({ online: false, slots: false, top: false, facts: [] }); });
+  $('#clear').addEventListener('click', function () { set({ online: false, slots: false, top: false, now: false, facts: [] }); });
   [['#more', '#list', 'open'], ['#more-bare', '#bare', 'openBare']].forEach(function (x) {
     if (!$(x[0])) return;
     $(x[0]).addEventListener('click', function () {
@@ -373,7 +431,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   // From a quick pick to its row, whatever is filtered or folded away.
   function go(i) {
     var r = rows[i];
-    set({ view: 'list', open: state.open || !li[i].offsetParent, online: state.online && Logic.matches(r, { online: true }), slots: state.slots && Logic.matches(r, { slots: true }), top: state.top && Logic.matches(r, { top: true }), facts: Logic.matches(r, { facts: state.facts }) ? state.facts : [] });
+    set({ view: 'list', open: state.open || !li[i].offsetParent, online: state.online && Logic.matches(r, { online: true }), slots: state.slots && Logic.matches(r, { slots: true }), top: state.top && Logic.matches(r, { top: true }), now: state.now && Logic.matches(r, { now: true, clock: state.clock }), facts: Logic.matches(r, { facts: state.facts }) ? state.facts : [] });
     var el = li[i];
     el.tabIndex = -1;
     el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -416,7 +474,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       if (!dlg.open) dlg.showModal();
       loadStreets();
     };
-    var choose = function (p) { remember(p.id === 'typed' ? JSON.stringify({ name: p.name, lat: p.lat, lon: p.lon }) : p.id); dlg.close(); set({ place: p }); };
+    var choose = function (p) { asking = false; remember(p.id === 'typed' ? JSON.stringify({ name: p.name, lat: p.lat, lon: p.lon }) : p.id); dlg.close(); set({ place: p }); };
     // Used on this page only: never sent and never stored.
     var locate = function (done, failed) {
       if (!navigator.geolocation) return failed();
@@ -424,14 +482,16 @@ if (typeof module !== 'undefined') module.exports = Logic;
         done({ id: 'me', name: T.placeMe, lat: pos.coords.latitude, lon: pos.coords.longitude });
       }, failed, { timeout: 10000, maximumAge: 300000 });
     };
+    // Forgetting the earlier place lets the next page use the own location too, if the browser may give it.
+    var useMine = function (p) { asking = false; remember(''); set({ place: p }); };
     $('#place').addEventListener('click', function () { openPlaces(); });
-    $('#place-clear').addEventListener('click', function () { remember('off'); set({ place: null }); $('#place').focus(); });
+    $('#place-clear').addEventListener('click', function () { asking = false; remember('off'); set({ place: null }); $('#place').focus(); });
     $('#near').addEventListener('click', function () {
       var near = this, text = $('span', near);
       if (near.getAttribute('aria-busy')) return;
       near.setAttribute('aria-busy', 'true'); text.textContent = T.placeWait;
       var stop = function () { near.removeAttribute('aria-busy'); text.textContent = T.placeNear; };
-      locate(function (p) { stop(); set({ place: p, sort: 'near' }); }, function () { stop(); openPlaces(true); });
+      locate(function (p) { stop(); useMine(p); set({ sort: 'near' }); }, function () { stop(); openPlaces(true); });
     });
     find2.addEventListener('input', filterPlaces);
     find2.addEventListener('keydown', function (e) {
@@ -448,7 +508,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     dlg.addEventListener('click', function (e) { if (e.target === dlg) dlg.close(); });
     $('#geo').addEventListener('click', function () {
       note.textContent = T.placeWait; note.classList.remove('warn');
-      locate(function (p) { dlg.close(); set({ place: p }); }, function () { note.textContent = T.placeFailed; note.classList.add('warn'); });
+      locate(function (p) { dlg.close(); useMine(p); }, function () { note.textContent = T.placeFailed; note.classList.add('warn'); });
     });
     $$('[data-view]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -571,7 +631,20 @@ if (typeof module !== 'undefined') module.exports = Logic;
     return { draw: draw };
   })();
 
-  if (!D.visit) state.place = recalled();
+  if (!D.visit) {
+    state.place = recalled();
+    if (!state.place) state.sort = 'price';
+    var kept = true;
+    try { kept = Boolean(localStorage.getItem(KEY)); } catch (e) { kept = false; }
+    asking = !kept; // no place chosen yet: ask where the visitor is
+    // Allowed before: no need to ask again. The browser shows no question in that case.
+    if (!kept && navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then(function (x) {
+        if (x.state === 'granted') locate(function (p) { if (asking) useMine(p); }, function () { /* the question stays */ });
+      }).catch(function () { /* the question stays */ });
+    }
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) render(); }); // the hours move on
   // Coming back with the browser's Back button keeps what the page looked like only if we draw it again.
   render();
   if (/^#w\d+$/.test(location.hash)) { var a = $('a.how[href="' + location.hash + '"]'); if (a) { go(Number(location.hash.slice(2))); toggle(a, true); } }

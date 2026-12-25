@@ -179,7 +179,16 @@ h1 .in{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50
 .stars a>span:not(.vh):not(:first-child){color:var(--muted)}
 .bare .stars{grid-area:auto;grid-column:1/-1}
 #map-card .stars{display:none} /* Google does not allow its ratings next to a map */
-.book{grid-area:book;display:flex;align-items:center;gap:7px;font-size:15px;color:var(--ink)}
+.mid{grid-area:book;min-width:0}
+.hrs{font-size:15px;color:var(--muted)}
+.hrs:empty{display:none}
+.hrs.open-now{color:var(--green);font-weight:600}
+.bare .mid{grid-area:auto;grid-column:1/-1}
+.week span{min-width:58px}
+.ask-place{margin-top:14px;font-weight:600}
+.ask-place+.place-bar{margin-top:8px}
+.ask-place[hidden]+.place-bar{margin-top:16px}
+.book{display:flex;align-items:center;gap:7px;font-size:15px;color:var(--ink)}
 .book .i{color:var(--green)}
 .book.b0,.book.b0 .i{color:var(--muted)}
 .price{grid-area:price;text-align:right;max-width:176px}
@@ -356,6 +365,18 @@ input::-webkit-search-cancel-button{filter:grayscale(1) brightness(.45)}
 .tile p{grid-column:1/-1;font-size:15px;color:var(--muted)}
 .tile .bot{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;margin-top:8px;font-size:14px;color:var(--muted)}
 .home .nomatch{margin-top:20px}
+/* phones: one line per service, in one box per group */
+@media (max-width:639px){
+  .often a:nth-child(n+5){display:none}
+  .group{margin-top:22px}
+  .group .line{border:0;margin:0}
+  .tiles{gap:0;border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden}
+  .tile{align-items:center;grid-template-rows:auto;min-height:50px;padding:9px 16px;border:0;border-radius:0;box-shadow:none;background:none}
+  .tile:not([hidden])~.tile{border-top:1px solid var(--line)}
+  .tile h3{font-size:16px}
+  .tile .low{font-size:16px}
+  .tile p,.tile .bot{display:none}
+}
 @media (max-width:899px){.searching .feature,.searching .cats,.searching .popular{display:none}.searching main{min-height:calc(100vh + 260px)}.searching .group{margin-top:12px}.searching .group .line{display:none}}
 
 /* text pages */
@@ -430,7 +451,8 @@ input::-webkit-search-cancel-button{filter:grayscale(1) brightness(.45)}
   .row .addr{grid-area:addr;font-size:15px}
   .row .dist{grid-area:dist;line-height:26px}
   .row .dist::after{content:none!important}
-  .book{align-self:start;line-height:26px}
+  .mid{align-self:start}
+  .book,.hrs{line-height:26px}
   .price{text-align:left;max-width:none}
   .price .amount{font-size:20px;line-height:26px}
   .act{flex-direction:column;align-items:flex-end;justify-content:flex-start;gap:0;margin:0}
