@@ -5,7 +5,9 @@
 // A row is { name, b, at, p }:
 //   b   booking: 0 = call or write, 1 = book online, 2 = choose a free time online
 //   at  addresses: [lat, lon, exact (1 or 0), text]
-//   p   prices by option: { steel: [value, comparable (1 or 0)] }; a missing option = no price for it
+//   p   prices by option: { steel: [value, comparable (1 or 0), highest] }; a missing option = no price for it.
+//       highest = the most it can cost; 0 for a price that starts "from"
+//   g   Google's rating: [stars, number of ratings]
 var Logic = (function () {
   'use strict';
   var FIRST_PHONE = 6, FIRST_DESKTOP = 10; // rows shown before "Show more"
@@ -40,6 +42,11 @@ var Logic = (function () {
   // Google's rating for sorting: g = [stars, number of ratings]. Few ratings say little, so those rows come after.
   function stars(r) { return !r.g ? 0 : r.g[1] < 10 ? r.g[0] / 10 : r.g[0]; }
 
+  // Well rated: enough people, and a high mark.
+  function rated(r, least, people) { return Boolean(r.g) && r.g[0] >= least && r.g[1] >= people; }
+  // A price next to the typical one: low, middle or high. Up to 15 % either way is "middle".
+  function level(value, typical) { return value <= typical * 0.85 ? 'low' : value >= typical * 1.15 ? 'high' : 'mid'; }
+
   // The rows in the chosen order. Price: comparable prices first, then prices in another unit, then
   // rows without a price for this option. Equal prices: the nearer one first.
   function order(rows, s) {
@@ -56,38 +63,46 @@ var Logic = (function () {
   }
   // f.facts: ids of facts that a row must all have ("No appointment needed").
   function matches(row, f) {
-    return !(f.online && row.b < 1) && !(f.slots && row.b < 2)
+    return !(f.online && row.b < 1) && !(f.slots && row.b < 2) && !(f.top && !rated(row, 4.5, 10))
       && (f.facts || []).every(function (id) { return (row.f || []).indexOf(id) >= 0; });
   }
 
-  // Quick picks, worked out only from price, distance and booking type. One provider can win in
+  // Quick picks, worked out only from price, distance, booking type and Google's rating. A pick must not
+  // cost more than the typical price: the nearest place at twice the price helps nobody. One provider can win in
   // several ways; it then gets one card with all its reasons.
   function picks(rows, s) {
     var priced = order(rows.filter(function (r) { return comparable(r, s.opt) !== null; }), { opt: s.opt, place: s.place, sort: 'price' });
     if (priced.length < 4) return [];
-    var won = [];
+    var typical = stats(rows, s.opt).typical, won = [];
+    var close = function (r) { return !s.place || far(r, s.place) <= 5; };
+    // The highest price is known and not above the typical one.
+    var fair = function (r) { var top = r.p[s.opt][2]; return typical === null || (top > 0 && top <= typical); };
+    // The lowest price of a wide range ("20–70 €") does not make a place cheap.
+    var cheap = priced.filter(function (r) { var top = r.p[s.opt][2]; return typical === null || (top || r.p[s.opt][0]) <= typical; });
     var add = function (row, why) {
       if (!row) return;
       var had = won.filter(function (w) { return w.row === row; })[0];
       if (had) had.why.push(why); else won.push({ row: row, why: [why] });
     };
+    if (typical !== null) add(priced.filter(function (r) { return rated(r, 4.7, 20) && fair(r) && close(r); })[0], 'good');
     if (s.place) {
-      add(order(priced, { opt: s.opt, place: s.place, sort: 'near' }).filter(function (r) { return r.at.length; })[0], 'near');
-      add(priced.filter(function (r) { return far(r, s.place) <= 5; })[0], 'cheap5');
-    } else add(priced[0], 'cheap');
-    var timed = priced.filter(function (r) { return r.b === 2; })[0];
-    if (timed) add(timed, 'slots'); else add(priced.filter(function (r) { return r.b === 1; })[0], 'online');
+      add(order(priced.filter(fair), { opt: s.opt, place: s.place, sort: 'near' }).filter(function (r) { return r.at.length; })[0], 'near');
+      add(cheap.filter(close)[0], 'cheap5');
+    } else add(cheap[0], 'cheap');
+    var timed = cheap.filter(function (r) { return r.b === 2; })[0];
+    if (timed) add(timed, 'slots'); else add(cheap.filter(function (r) { return r.b === 1; })[0], 'online');
     return won.length > 1 ? won : []; // a single pick would only repeat the first row
   }
 
   // One quick pick as HTML. c = { opt, place, lang, T (texts), esc }.
   var ICON = ['phone', 'form', 'time'], BOOK = ['contact', 'online', 'slots'];
   function pickHtml(w, c) {
-    var r = w.row, n = nearest(r, c.place), text = { near: 'pickNear', cheap5: 'pickCheap5', cheap: 'pickCheap', slots: 'pickSlots', online: 'pickOnline' };
+    var r = w.row, n = nearest(r, c.place), text = { good: c.place ? 'pickGood5' : 'pickGood', near: 'pickNear', cheap5: 'pickCheap5', cheap: 'pickCheap', slots: 'pickSlots', online: 'pickOnline' };
     var why = w.why.map(function (k) { return c.T[text[k]]; }), first = why[0].split(' ')[0] + ' ';
+    var mark = r.g ? '<span class="mark"><span aria-hidden="true">★</span> ' + (c.lang === 'lv' ? r.g[0].toFixed(1).replace('.', ',') : r.g[0].toFixed(1)) + ' Google</span>' : '';
     // "Cheapest within 5 km + with a choice of times": the shared first word is said once.
     return '<a class="pick" href="#r' + r.i + '"><span class="why">' + why.map(function (l, i) { return '<span>' + c.esc(i && l.indexOf(first) === 0 ? l.slice(first.length) : l) + '</span>'; }).join('')
-      + '</span><b class="name">' + c.esc(r.name) + '</b><span class="meta"><b>' + c.esc(r.t[c.opt]) + '</b>' + (n ? '<span>' + c.esc(kmText(n, c.lang)) + '</span>' : '')
+      + '</span><b class="name">' + c.esc(r.name) + '</b><span class="meta"><b>' + c.esc(r.t[c.opt]) + '</b>' + mark + (n ? '<span>' + c.esc(kmText(n, c.lang)) + '</span>' : '')
       + '<span class="bk"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-' + ICON[r.b] + '"/></svg><span>' + c.esc(c.T.booking[BOOK[r.b]]) + '</span></span></span></a>';
   }
 
@@ -150,7 +165,7 @@ var Logic = (function () {
     });
   }
 
-  return { house: house, streets: streets, km: km, nearest: nearest, price: price, comparable: comparable, stats: stats, order: order, matches: matches, picks: picks, pickHtml: pickHtml, late: late, kmText: kmText, plural: plural, fill: fill, plain: plain };
+  return { house: house, streets: streets, km: km, nearest: nearest, price: price, comparable: comparable, stats: stats, order: order, matches: matches, level: level, picks: picks, pickHtml: pickHtml, late: late, kmText: kmText, plural: plural, fill: fill, plain: plain };
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
 // Page behaviour. The pages work without it; this adds sorting, filters, distances from another
@@ -209,7 +224,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   var listEl = $('#list'), li = rows.map(function (r) { return document.getElementById('r' + r.i); });
   var priced = rows.slice(0, D.nPriced), bare = rows.slice(D.nPriced);
   var places = D.places.map(function (p) { return { id: p[0], name: p[1], lat: p[2], lon: p[3] }; });
-  var state = { opt: D.opts[0], sort: 'price', place: places[0] || null, online: false, slots: false, facts: [], open: false, openBare: false, view: 'list' };
+  var state = { opt: D.opts[0], sort: 'price', place: places[0] || null, online: false, slots: false, top: false, facts: [], open: false, openBare: false, view: 'list' };
   var KEY = 'place';
 
   // An area is kept by its id, a typed address as text and coordinates; the own location never.
@@ -247,9 +262,10 @@ if (typeof module !== 'undefined') module.exports = Logic;
   }
 
   function render() {
+    if (state.view === 'map') state.top = false; // Google's ratings may not be used next to a map
     var shown = Logic.order(priced, state).filter(function (r) { return Logic.matches(r, state); });
     var bareShown = bare.filter(function (r) { return Logic.matches(r, state); });
-    var filtered = state.online || state.slots || state.facts.length > 0;
+    var filtered = state.online || state.slots || state.top || state.facts.length > 0;
     rows.forEach(placeText);
 
     // the list, with the request note kept after the fourth row
@@ -277,13 +293,14 @@ if (typeof module !== 'undefined') module.exports = Logic;
 
     // quick picks
     var won = Logic.picks(priced, state);
-    $('#quick').hidden = !won.length;
+    $('#quick').hidden = !won.length || state.view === 'map';
     $('#picks').innerHTML = won.map(function (w) { return Logic.pickHtml(w, { opt: state.opt, place: state.place, lang: D.lang, T: T, esc: esc }); }).join('');
 
     // controls
     var withPrice = shown.filter(function (r) { return Logic.price(r, state.opt) !== null; }).length;
     $('#count').textContent = filtered ? fill(T.countShown, { n: shown.length + bareShown.length, m: rows.length }) : fill(T.countAll, { n: withPrice, m: rows.length });
     $$('[data-filter]').forEach(function (b) { b.setAttribute('aria-pressed', String(state[b.dataset.filter])); });
+    if ($('[data-filter=top]')) $('[data-filter=top]').hidden = state.view === 'map';
     $$('[data-fact]').forEach(function (b) { b.setAttribute('aria-pressed', String(state.facts.indexOf(b.dataset.fact) >= 0)); });
     var sort = $('#sort');
     sort.value = state.sort;
@@ -322,7 +339,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     });
   });
   $('#sort').addEventListener('change', function () { set({ sort: this.value }); });
-  $('#clear').addEventListener('click', function () { set({ online: false, slots: false, facts: [] }); });
+  $('#clear').addEventListener('click', function () { set({ online: false, slots: false, top: false, facts: [] }); });
   [['#more', '#list', 'open'], ['#more-bare', '#bare', 'openBare']].forEach(function (x) {
     if (!$(x[0])) return;
     $(x[0]).addEventListener('click', function () {
@@ -356,7 +373,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   // From a quick pick to its row, whatever is filtered or folded away.
   function go(i) {
     var r = rows[i];
-    set({ view: 'list', open: state.open || !li[i].offsetParent, online: state.online && Logic.matches(r, { online: true }), slots: state.slots && Logic.matches(r, { slots: true }), facts: Logic.matches(r, { facts: state.facts }) ? state.facts : [] });
+    set({ view: 'list', open: state.open || !li[i].offsetParent, online: state.online && Logic.matches(r, { online: true }), slots: state.slots && Logic.matches(r, { slots: true }), top: state.top && Logic.matches(r, { top: true }), facts: Logic.matches(r, { facts: state.facts }) ? state.facts : [] });
     var el = li[i];
     el.tabIndex = -1;
     el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
