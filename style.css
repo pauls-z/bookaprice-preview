@@ -185,6 +185,8 @@ h1 .in{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50
 .hrs.open-now{color:var(--green);font-weight:600}
 .bare .mid{grid-area:auto;grid-column:1/-1}
 .week span{min-width:58px}
+.branch{margin-top:4px}
+.branch b{font-weight:600}
 .ask-place{margin-top:14px;font-weight:600}
 .ask-place+.place-bar{margin-top:8px}
 .ask-place[hidden]+.place-bar{margin-top:16px}

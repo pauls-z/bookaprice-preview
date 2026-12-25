@@ -4,7 +4,7 @@
 //
 // A row is { name, b, at, p }:
 //   b   booking: 0 = call or write, 1 = book online, 2 = choose a free time online
-//   at  addresses: [lat, lon, exact (1 or 0), text]
+//   at  addresses: [lat, lon, exact (1 or 0), text, opening hours of a branch as in h]
 //   p   prices by option: { steel: [value, comparable (1 or 0), highest] }; a missing option = no price for it.
 //       highest = the most it can cost; 0 for a price that starts "from"
 //   h   opening hours, Monday first: [[540, 1200], …] in minutes, [] = closed, null = not known
@@ -70,6 +70,8 @@ var Logic = (function () {
   }
   function hm(min) { return Math.floor(min / 60) + ':' + ('0' + min % 60).slice(-2); }
   function hoursText(day) { return day.map(function (x) { return hm(x[0]) + '–' + hm(x[1]); }).join(', '); }
+  // A chain has hours by address, as the fifth item of "at"; those of the nearest address count.
+  function hoursOf(r, place) { var n = r.h ? null : nearest(r, place); return r.h || (n && n.at[4]) || null; }
   // What to say about a row now: { open, k: text key, t: time, d: day } or null when today's hours are not known.
   function status(h, now) {
     var today = h && h[now.day];
@@ -106,7 +108,7 @@ var Logic = (function () {
   // f.facts: ids of facts that a row must all have ("No appointment needed").
   function matches(row, f) {
     return !(f.online && row.b < 1) && !(f.slots && row.b < 2) && !(f.top && !rated(row, 4.5, 10))
-      && !(f.now && !(status(row.h, f.clock) || {}).open)
+      && !(f.now && !(status(hoursOf(row, f.place), f.clock) || {}).open)
       && (f.facts || []).every(function (id) { return (row.f || []).indexOf(id) >= 0; });
   }
 
@@ -208,7 +210,7 @@ var Logic = (function () {
     });
   }
 
-  return { house: house, streets: streets, km: km, nearest: nearest, price: price, comparable: comparable, stats: stats, order: order, matches: matches, level: level, clock: clock, status: status, hoursText: hoursText, picks: picks, pickHtml: pickHtml, late: late, kmText: kmText, plural: plural, fill: fill, plain: plain };
+  return { house: house, streets: streets, km: km, nearest: nearest, price: price, comparable: comparable, stats: stats, order: order, matches: matches, level: level, clock: clock, status: status, hoursOf: hoursOf, hoursText: hoursText, picks: picks, pickHtml: pickHtml, late: late, kmText: kmText, plural: plural, fill: fill, plain: plain };
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
 // Page behaviour. The pages work without it; this adds sorting, filters, distances from another
@@ -305,8 +307,9 @@ if (typeof module !== 'undefined') module.exports = Logic;
   }
 
   // "Open until 20:00", by the clock in Latvia.
-  function hoursLine(r) {
-    var s = Logic.status(r.h, state.clock), el = $('.hrs', li[r.i]);
+  function hoursLine(r) { sayHours($('.hrs', li[r.i]), Logic.hoursOf(r, state.place)); }
+  function sayHours(el, h) {
+    var s = Logic.status(h, state.clock);
     if (!el) return;
     el.textContent = s ? fill(T.hours[s.k], { t: s.t, d: s.d === undefined ? '' : T.onDays[s.d] }) : '';
     el.classList.toggle('open-now', Boolean(s && s.open));
@@ -431,7 +434,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
   // From a quick pick to its row, whatever is filtered or folded away.
   function go(i) {
     var r = rows[i];
-    set({ view: 'list', open: state.open || !li[i].offsetParent, online: state.online && Logic.matches(r, { online: true }), slots: state.slots && Logic.matches(r, { slots: true }), top: state.top && Logic.matches(r, { top: true }), now: state.now && Logic.matches(r, { now: true, clock: state.clock }), facts: Logic.matches(r, { facts: state.facts }) ? state.facts : [] });
+    set({ view: 'list', open: state.open || !li[i].offsetParent, online: state.online && Logic.matches(r, { online: true }), slots: state.slots && Logic.matches(r, { slots: true }), top: state.top && Logic.matches(r, { top: true }), now: state.now && Logic.matches(r, { now: true, clock: state.clock, place: state.place }), facts: Logic.matches(r, { facts: state.facts }) ? state.facts : [] });
     var el = li[i];
     el.tabIndex = -1;
     el.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -582,6 +585,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       var n = Logic.nearest({ at: [d.at] }, state.place);
       $('.dist', copy).textContent = n ? Logic.kmText(n, D.lang) : '';
       $('.addr', copy).textContent = d.at[3];
+      if ($('.hrs', copy)) sayHours($('.hrs', copy), d.r.h || d.at[4]);
       card.innerHTML = '';
       var ul = document.createElement('div');
       ul.className = 'table visit'; ul.appendChild(copy);
