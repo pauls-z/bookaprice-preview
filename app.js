@@ -76,6 +76,7 @@ var Logic = (function () {
   function status(h, now) {
     var today = h && h[now.day];
     if (!today) return null;
+    if (h.every(function (d) { return d && d.length === 1 && d[0][0] === 0 && d[0][1] === 1440; })) return { open: true, k: 'always' };
     if (now.holiday(0)) return today.length ? { open: false, k: 'usual', t: hoursText(today) } : null;
     var i, x;
     for (i = 0; i < today.length; i++) {
@@ -115,8 +116,9 @@ var Logic = (function () {
   // Quick picks, worked out only from price, distance, booking type and Google's rating. A pick must not
   // cost more than the typical price: the nearest place at twice the price helps nobody. One provider can win in
   // several ways; it then gets one card with all its reasons.
+  // Only rows that pass the visitor's filters can win; the typical price stays that of all rows.
   function picks(rows, s) {
-    var priced = order(rows.filter(function (r) { return comparable(r, s.opt) !== null; }), { opt: s.opt, place: s.place, sort: 'price' });
+    var priced = order(rows.filter(function (r) { return comparable(r, s.opt) !== null && matches(r, s); }), { opt: s.opt, place: s.place, sort: 'price' });
     if (priced.length < 4) return [];
     var typical = stats(rows, s.opt).typical, won = [];
     var close = function (r) { return !s.place || far(r, s.place) <= 5; };
@@ -237,14 +239,30 @@ if (typeof module !== 'undefined') module.exports = Logic;
       });
     };
     var find = function () {
-      var words = Logic.plain(q.value).split(/[^a-z0-9]+/).filter(Boolean);
-      var hits = having(words.map(stem));
+      var words = Logic.plain(q.value).split(/[^a-z0-9\u0400-\u04ff]+/).filter(Boolean);
+      var hits = having(words.map(stem)), near = false;
       if (!hits.length) hits = having(words.map(root));
+      // "ūdens tek zem izlietnes": no service has every word, so take those with the most of them.
+      if (!hits.length && words.length > 1) {
+        var long = words.filter(function (w) { return w.length > 2; });
+        var score = tiles.map(function (t) { return long.filter(function (w) { return having([stem(w)]).indexOf(t) >= 0 || having([root(w)]).indexOf(t) >= 0; }).length; });
+        var top = Math.max.apply(null, score);
+        if (top > 0) { hits = tiles.filter(function (t, i) { return score[i] === top; }); near = true; }
+      }
       var none = words.length > 0 && !hits.length;
+      // "bērnu frizieris" opens the hairdressers with "Arī bērniem" already on
+      tiles.forEach(function (t) {
+        var on = (t.dataset.facts ? t.dataset.facts.split(';') : []).filter(function (f) {
+          var p = f.split(':');
+          return words.some(function (w) { return p[1].split(' ').some(function (x) { return x === w || (w.length > 4 && x.indexOf(stem(w)) === 0); }); });
+        }).map(function (f) { return f.split(':')[0]; });
+        t.href = t.getAttribute('href').split('?')[0] + (on.length ? '?f=' + on.join(',') : '');
+      });
       tiles.forEach(function (t) { t.hidden = !none && hits.indexOf(t) < 0; });
       $('#popular').hidden = words.length > 0 && !none; // its services are in the groups below too
       $$('.group').forEach(function (g) { g.hidden = !$('.tile:not([hidden])', g); });
-      $('#nomatch').hidden = !none;
+      $('#nomatch').hidden = !none && !near;
+      $('#nomatch').textContent = $('#nomatch').dataset[near ? 'near' : 'none'];
       var was = document.body.classList.contains('searching'), now = words.length > 0 && !none;
       document.body.classList.toggle('searching', now);
       // on phones the results go right under the field, above the on-screen keyboard
@@ -255,7 +273,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     search.addEventListener('submit', function (e) {
       e.preventDefault();
       var hits = find();
-      if (hits.length === 1) location.href = hits[0].href;
+      if (hits.length === 1) location.assign(hits[0].href);
       else if (hits.length) hits[0].focus();
       else q.focus();
     });
@@ -360,6 +378,9 @@ if (typeof module !== 'undefined') module.exports = Logic;
     if ($('[data-filter=now]')) $('[data-filter=now]').hidden = state.clock.holiday(0);
     if ($('[data-filter=top]')) $('[data-filter=top]').hidden = state.view === 'map';
     $$('[data-fact]').forEach(function (b) { b.setAttribute('aria-pressed', String(state.facts.indexOf(b.dataset.fact) >= 0)); });
+    // a card always shows what the visitor filters by
+    $$('.ticks li[data-f]').forEach(function (l) { l.classList.toggle('on', state.facts.indexOf(l.dataset.f) >= 0); });
+    keepAddress();
     var sort = $('#sort');
     sort.value = state.sort;
     if (!D.visit) {
@@ -378,6 +399,32 @@ if (typeof module !== 'undefined') module.exports = Logic;
       if (state.view === 'map') MapView.draw(shown.concat(bareShown));
     }
   }
+  // Filters stand in the page address, so that a link or the back button brings the same list. Never the place.
+  function query(more) {
+    var f = state.facts.concat(['now', 'top', 'online', 'slots'].filter(function (k) { return state[k]; })), p = [];
+    if (f.length) p.push('f=' + f.join(','));
+    if (state.opt !== D.opts[0]) p.push('o=' + state.opt);
+    if (sorted) p.push('s=' + state.sort);
+    return (more ? p.concat(more) : p).join('&');
+  }
+  function keepAddress() {
+    var now = query();
+    if (now !== location.search.slice(1)) try { history.replaceState(null, '', location.pathname + (now ? '?' + now : '') + location.hash); } catch (e) { /* a file on disk */ }
+    $$('.langs a').forEach(function (a) { a.href = a.getAttribute('href').split('?')[0] + (now ? '?' + now : ''); });
+  }
+  function fromAddress() {
+    var q = {};
+    location.search.slice(1).split('&').forEach(function (x) { var i = x.indexOf('='); if (i > 0) q[x.slice(0, i)] = decodeURIComponent(x.slice(i + 1)); });
+    (q.f || '').split(',').forEach(function (id) {
+      if (['now', 'top', 'online', 'slots'].indexOf(id) >= 0) state[id] = Boolean($('[data-filter=' + id + ']'));
+      else if (/^[a-z0-9-]+$/.test(id) && $('[data-fact="' + id + '"]')) state.facts.push(id);
+    });
+    if (D.opts.indexOf(q.o) >= 0) state.opt = q.o;
+    if (q.s && $('#sort option[value="' + q.s.replace(/[^a-z]/g, '') + '"]')) { state.sort = q.s; sorted = true; }
+    return q.p;
+  }
+  var slug = function (r) { return Logic.plain(r.name).replace(/[^a-z0-9]+/g, '-'); };
+
   // The nearest come first, unless the visitor chose another order.
   function set(change) {
     if (change.sort) sorted = true;
@@ -420,6 +467,13 @@ if (typeof module !== 'undefined') module.exports = Logic;
   }
   $$('a.how').forEach(function (a) { a.setAttribute('role', 'button'); a.setAttribute('aria-expanded', 'false'); });
   document.addEventListener('click', function (e) {
+    var send = e.target.closest('[data-share]');
+    if (send) {
+      var r = rows[Number(send.dataset.share)], url = location.origin + location.pathname + '?' + query(['p=' + slug(r)]);
+      if (navigator.share) navigator.share({ title: r.name, url: url }).catch(function () { /* closed */ });
+      else if (navigator.clipboard) navigator.clipboard.writeText(url).then(function () { send.textContent = T.shared; });
+      return;
+    }
     var a = e.target.closest('a.how');
     if (a) { e.preventDefault(); toggle(a); return; }
     var pick = e.target.closest('a.pick');
@@ -658,6 +712,9 @@ if (typeof module !== 'undefined') module.exports = Logic;
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) render(); }); // the hours move on
   // Coming back with the browser's Back button keeps what the page looked like only if we draw it again.
+  var wanted = fromAddress();
   render();
+  // a link from "Send to a friend" opens that provider
+  if (wanted) rows.some(function (r) { if (slug(r) !== wanted) return false; go(r.i); var how = $('a.how', li[r.i]); if (how) toggle(how, true); return true; });
   if (/^#w\d+$/.test(location.hash)) { var a = $('a.how[href="' + location.hash + '"]'); if (a) { go(Number(location.hash.slice(2))); toggle(a, true); } }
 })();
