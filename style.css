@@ -163,12 +163,19 @@ h1 .in{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50
 /* the list: cards on phones, a table from 900 px */
 .head{display:none}
 .rows{display:grid;gap:12px}
-.row{position:relative;display:grid;grid-template-columns:minmax(0,1fr) fit-content(48%);grid-template-areas:"who price" "where price" "book price" "ticks ticks" "note note" "act act" "panel panel";gap:3px 14px;padding:16px;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:0 1px 2px rgba(23,29,23,.05);scroll-margin:80px 0}
+.row{position:relative;display:grid;grid-template-columns:minmax(0,1fr) fit-content(48%);grid-template-areas:"who price" "stars price" "where price" "book price" "ticks ticks" "note note" "act act" "panel panel";gap:3px 14px;padding:16px;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:0 1px 2px rgba(23,29,23,.05);scroll-margin:80px 0}
 .row h3{grid-area:who}
 .where{grid-area:where;font-size:15px}
 .dist{font-weight:700;white-space:nowrap}
 .dist:not(:empty)::after{content:" ·";font-weight:400}
 .addr{color:var(--muted)}
+.stars{grid-area:stars;font-size:15px}
+.stars a{color:inherit;text-decoration:none;display:inline-block;padding:2px 0}
+.stars a:hover{text-decoration:underline}
+.stars a>span:first-child{color:#8a5a00}
+.stars a>span:not(.vh):not(:first-child){color:var(--muted)}
+.bare .stars{grid-area:auto}
+#map-card .stars{display:none} /* Google does not allow its ratings next to a map */
 .book{grid-area:book;display:flex;align-items:center;gap:7px;font-size:15px;color:var(--ink)}
 .book .i{color:var(--green)}
 .book.b0,.book.b0 .i{color:var(--muted)}
@@ -409,8 +416,8 @@ input::-webkit-search-cancel-button{filter:grayscale(1) brightness(.45)}
   .table.visit{--cols:minmax(0,1fr) 208px 176px 178px}
   .head{display:grid;grid-template-columns:var(--cols);gap:0 22px;padding:12px 20px;background:var(--s1);border-bottom:1px solid var(--line);border-radius:18px 18px 0 0;font-size:14px;font-weight:600}
   .rows{gap:0}
-  .row{grid-template-columns:var(--cols);grid-template-areas:"who dist book price act" "addr dist book price act" "ticks dist book price act" "note dist book price act" "panel panel panel panel panel";grid-template-rows:auto auto auto 1fr;gap:2px 22px;padding:16px 20px;border:0;border-radius:0;box-shadow:none;background:none}
-  .visit .row{grid-template-areas:"who book price act" "addr book price act" "ticks book price act" "note book price act" "panel panel panel panel"}
+  .row{grid-template-columns:var(--cols);grid-template-areas:"who dist book price act" "stars dist book price act" "addr dist book price act" "ticks dist book price act" "note dist book price act" "panel panel panel panel panel";grid-template-rows:auto auto auto auto 1fr;gap:2px 22px;padding:16px 20px;border:0;border-radius:0;box-shadow:none;background:none}
+  .visit .row{grid-template-areas:"who book price act" "stars book price act" "addr book price act" "ticks book price act" "note book price act" "panel panel panel panel"}
   .row+.row,.ask+.row{border-top:1px solid var(--line)}
   .row .where{display:contents}
   .row .addr{grid-area:addr;font-size:15px}
@@ -440,7 +447,7 @@ input::-webkit-search-cancel-button{filter:grayscale(1) brightness(.45)}
 
   #map,.has-bar #map{height:min(640px,calc(100vh - 190px))}
   #map-card{left:14px;right:auto;bottom:14px;width:400px;max-height:calc(100% - 28px)}
-  #map-card .row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"who price" "where price" "book price" "ticks ticks" "note note" "act act" "panel panel";grid-template-rows:none;padding:16px}
+  #map-card .row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"who price" "stars price" "where price" "book price" "ticks ticks" "note note" "act act" "panel panel";grid-template-rows:none;padding:16px}
   #map-card .where{display:block}
   #map-card .dist::after{content:" ·"!important}
   #map-card .table{border:0}

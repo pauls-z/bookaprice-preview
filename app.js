@@ -37,6 +37,9 @@ var Logic = (function () {
   function far(row, place) { var n = nearest(row, place); return n ? n.km : Infinity; }
   function by(a, b) { return a === b ? 0 : a < b ? -1 : 1; }
 
+  // Google's rating for sorting: g = [stars, number of ratings]. Few ratings say little, so those rows come after.
+  function stars(r) { return !r.g ? 0 : r.g[1] < 10 ? r.g[0] / 10 : r.g[0]; }
+
   // The rows in the chosen order. Price: comparable prices first, then prices in another unit, then
   // rows without a price for this option. Equal prices: the nearer one first.
   function order(rows, s) {
@@ -46,6 +49,7 @@ var Logic = (function () {
     };
     return rows.slice().sort(function (a, b) {
       if (s.sort === 'near') return by(far(a, s.place), far(b, s.place)) || cheap(a, b);
+      if (s.sort === 'rating') return by(stars(b), stars(a)) || by(b.g ? b.g[1] : 0, a.g ? a.g[1] : 0) || cheap(a, b);
       if (s.sort === 'online') return b.b - a.b || cheap(a, b);
       return cheap(a, b);
     });
