@@ -101,14 +101,16 @@ button.chip:hover,a.chip:hover{background:var(--s1)}
 
 /* service page: title and facts */
 .top{padding-top:22px}
-.facts{margin-top:10px;color:var(--muted)}
-.facts dl{display:flex;flex-wrap:wrap;gap:0 6px;font-size:15px}
+.at-customer{margin:4px 0 10px}
+.facts{margin-top:10px;color:var(--muted);overflow:hidden}
+/* The dots stand before each item; the one that starts a line is cut off by the edge. */
+.facts dl{display:flex;flex-wrap:wrap;margin-left:-17px;font-size:15px}
 .facts dl div{display:flex;gap:5px;align-items:baseline}
-.facts dl div:not(:last-child)::after{content:"·"}
+.facts dl div::before{content:"·";width:17px;margin-right:-5px;text-align:center}
 .facts dd{color:var(--ink);font-size:15px;font-weight:700;font-family:var(--text);letter-spacing:0}
 .facts dd.sub{display:none}
-.facts p{font-size:14px;display:flex;flex-wrap:wrap}
-.facts p span:not(:last-child)::after{content:"·";margin:0 6px}
+.facts p{font-size:14px;display:flex;flex-wrap:wrap;margin-left:-17px}
+.facts p span::before{content:"·";display:inline-block;width:17px;text-align:center}
 .opts{display:flex;margin-top:14px;max-width:420px}
 .opts button{flex:1;padding:0 10px}
 .js [data-opt]:not(.on){display:none}
@@ -168,7 +170,7 @@ h1 .in{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50
 .rows{display:grid;gap:12px}
 .row{position:relative;display:grid;grid-template-columns:minmax(0,1fr) fit-content(48%);grid-template-areas:"who price" "stars price" "where where" "book book" "ticks ticks" "note note" "act act" "panel panel";gap:2px 14px;padding:13px 16px 8px;border-radius:18px;background:var(--card);border:1px solid var(--line);box-shadow:0 1px 2px rgba(23,29,23,.05);scroll-margin:80px 0}
 .row h3{grid-area:who}
-.where{grid-area:where;font-size:15px}
+.where{grid-area:where;font-size:15px;align-self:start}
 .dist{font-weight:700;white-space:nowrap}
 .dist:not(:empty)::after{content:" ·";font-weight:400}
 .addr{color:var(--muted)}
@@ -210,7 +212,7 @@ h1 .in{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50
 .ticks .cost .i{color:var(--muted)}
 .open .ticks{display:none}
 .act{grid-area:act;display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:6px}
-@media (max-width:899px){.pick .bk{display:none}.pick .meta>:nth-last-child(2)::after{content:none!important}.row:not(:has(.stars)){grid-template-areas:"who price" "where price" "book book" "ticks ticks" "note note" "act act" "panel panel"}.book.said{display:none}.row .note{-webkit-line-clamp:1;line-clamp:1}.ticks li:nth-child(3):not(.cost){display:none}}
+@media (max-width:899px){.pick .bk{display:none}.pick .meta>:nth-last-child(2)::after{content:none!important}.row:not(:has(.stars)){grid-template-areas:"who price" "where price" "book book" "ticks ticks" "note note" "act act" "panel panel"}.row{grid-template-rows:auto 1fr}.book.said{display:none}.row .note{-webkit-line-clamp:1;line-clamp:1}.ticks li:nth-child(3):not(.cost){display:none}}
 .how{margin-left:auto;display:inline-flex;align-items:center;gap:4px;min-height:44px;padding:0 4px;color:var(--muted);font-size:15px;text-decoration:none}
 .how:hover{color:var(--ink);text-decoration:underline}
 .how .i{width:16px;height:16px;transition:transform .15s}
@@ -243,6 +245,7 @@ h1 .in{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50
 .plain li{display:flex;flex-wrap:wrap;align-items:center;gap:0 10px}
 .plain a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 .plain span{color:var(--muted)}
+.facts-list{display:flex;flex-wrap:wrap;gap:0 20px}
 .plain .vh,.src .vh{color:inherit}
 .partner{font-size:14px;color:var(--muted)}
 
@@ -417,13 +420,13 @@ input::-webkit-search-cancel-button{filter:grayscale(1) brightness(.45)}
   .top{display:grid;grid-template-columns:minmax(0,1fr) 420px;gap:40px;align-items:start;padding-top:34px}
   .lead{font-size:17px}
   .facts{margin:0;padding:16px 18px;border-radius:18px;background:rgba(255,255,255,.9);border:1px solid var(--line);font-size:14px}
-  .facts dl{gap:24px;justify-content:space-between;flex-wrap:nowrap}
+  .facts dl{margin-left:0;gap:24px;justify-content:space-between;flex-wrap:nowrap}
   .facts dl div{display:block}
-  .facts dl div::after{content:none!important}
+  .facts dl div::before{content:none}
   .facts dd{font:800 21px/1.35 var(--head);white-space:nowrap}
   .facts dd.sub{display:block;font:400 14px/1.4 var(--text)}
-  .facts p{justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
-  .facts p span::after{content:none!important}
+  .facts p{margin-left:0;justify-content:space-between;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}
+  .facts p span::before{content:none}
   .opts{display:inline-flex;max-width:none;margin-top:18px}
   .opts button{flex:none;padding:0 20px}
   .quick{margin-top:24px}
