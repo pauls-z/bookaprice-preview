@@ -100,6 +100,8 @@ var Logic = (function () {
       return rank(a) - rank(b) || by(price(a, s.opt) || 0, price(b, s.opt) || 0) || by(far(a, s.place), far(b, s.place)) || a.name.localeCompare(b.name, 'lv');
     };
     return rows.slice().sort(function (a, b) {
+      // no price for the chosen option: after those that have one
+      if (s.sort !== 'price' && (price(a, s.opt) === null) !== (price(b, s.opt) === null)) return price(a, s.opt) === null ? 1 : -1;
       if (s.sort === 'near') return by(far(a, s.place), far(b, s.place)) || cheap(a, b);
       if (s.sort === 'rating') return by(stars(b), stars(a)) || by(b.g ? b.g[1] : 0, a.g ? a.g[1] : 0) || cheap(a, b);
       if (s.sort === 'online') return b.b - a.b || cheap(a, b);
@@ -256,7 +258,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
           var p = f.split(':');
           return words.some(function (w) { return p[1].split(' ').some(function (x) { return x === w || (w.length > 4 && x.indexOf(stem(w)) === 0); }); });
         }).map(function (f) { return f.split(':')[0]; });
-        t.href = t.getAttribute('href').split('?')[0] + (on.length ? '?f=' + on.join(',') : '');
+        t.href = t.getAttribute('href').split('?')[0] + (on.length ? '?' + [on.filter(function (x) { return x.indexOf('o=') < 0; }), on.filter(function (x) { return x.indexOf('o=') === 0; }).slice(0, 1)].filter(function (x) { return x.length; }).map(function (x) { return x[0].indexOf('o=') === 0 ? x[0] : 'f=' + x.join(','); }).join('&') : '');
       });
       tiles.forEach(function (t) { t.hidden = !none && hits.indexOf(t) < 0; });
       $('#popular').hidden = words.length > 0 && !none; // its services are in the groups below too
@@ -365,6 +367,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
     // prices for the chosen option
     $$('[data-opt]').forEach(function (el) { el.classList.toggle('on', el.dataset.opt === state.opt); });
     $$('[data-set-opt]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.setOpt === state.opt)); });
+    $$('[data-axis]').forEach(function (b) { b.setAttribute('aria-pressed', String(D.at[state.opt][b.dataset.axis] === b.dataset.v)); });
 
     // quick picks
     var won = Logic.picks(priced, state);
@@ -434,6 +437,14 @@ if (typeof module !== 'undefined') module.exports = Logic;
   }
 
   $$('[data-set-opt]').forEach(function (b) { b.addEventListener('click', function () { set({ opt: b.dataset.setOpt }); }); });
+  // Two switches make one option: "cut only" + "long hair"
+  $$('[data-axis]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var want = D.at[state.opt].slice();
+      want[b.dataset.axis] = b.dataset.v;
+      set({ opt: D.opts.filter(function (o) { return D.at[o].join() === want.join(); })[0] });
+    });
+  });
   $$('[data-filter]').forEach(function (b) {
     b.addEventListener('click', function () {
       var c = {}; c[b.dataset.filter] = !state[b.dataset.filter];

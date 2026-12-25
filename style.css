@@ -113,6 +113,7 @@ button.chip:hover,a.chip:hover{background:var(--s1)}
 .facts p span::before{content:"·";display:inline-block;width:17px;text-align:center}
 .opts{display:flex;margin-top:14px;max-width:420px}
 .opts button{flex:1;padding:0 10px}
+.opts+.opts{margin-top:8px}
 .js [data-opt]:not(.on){display:none}
 .js .optname{display:none}
 
@@ -438,6 +439,7 @@ input::-webkit-search-cancel-button{filter:grayscale(1) brightness(.45)}
   .facts p span::before{content:none}
   .opts{display:inline-flex;max-width:none;margin-top:18px}
   .opts button{flex:none;padding:0 20px}
+  .opts+.opts{margin:18px 0 0 12px}
   .quick{margin-top:24px}
   .picks{overflow:visible;margin:6px 0 0;padding:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:16px}
   .pick .bk{flex-basis:100%}
