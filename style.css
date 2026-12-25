@@ -524,3 +524,12 @@ input::-webkit-search-cancel-button{filter:grayscale(1) brightness(.45)}
 }
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 @media print{.tools,.bar,.act,header .end{display:none!important}.js .late-phone,.js .late-wide{display:grid}}
+
+/* the answer in plain sentences, similar services, and the question after a visit to a provider */
+.answer,.others{margin-top:32px;max-width:900px}
+.answer h2,.others h2{font-size:20px;margin-bottom:8px}
+.answer p+p{margin-top:8px}
+.answer p:last-child{font-size:14px;color:var(--muted)}
+.others p{display:flex;flex-wrap:wrap;gap:8px}
+.helped{display:flex;flex-wrap:wrap;gap:8px;align-items:center;grid-column:1/-1;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.helped p{width:100%;font-weight:600}

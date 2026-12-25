@@ -221,6 +221,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
 // place, the map and the search on the home page. Built into app.js after src/logic.js.
 (function () {
   'use strict';
+  var tell = typeof Count === 'function' ? Count : function () { /* statistics are off, see src/count.js */ };
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
@@ -264,6 +265,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
       $('#popular').hidden = words.length > 0 && !none; // its services are in the groups below too
       $$('.group').forEach(function (g) { g.hidden = !$('.tile:not([hidden])', g); });
       $('#nomatch').hidden = !none && !near;
+      if (tell.search) tell.search(q.value, none ? 'nothing' : near ? 'close' : 'yes');
       $('#nomatch').textContent = $('#nomatch').dataset[near ? 'near' : 'none'];
       var was = document.body.classList.contains('searching'), now = words.length > 0 && !none;
       document.body.classList.toggle('searching', now);
@@ -363,6 +365,9 @@ if (typeof module !== 'undefined') module.exports = Logic;
       $('#none').hidden = !bareShown.length;
     }
     $('#nomatch').hidden = shown.length + bareShown.length > 0;
+    var dead = shown.length + bareShown.length ? '' : ['now', 'top', 'online', 'slots'].filter(function (k) { return state[k]; }).concat(state.facts).join(', ');
+    if (dead && dead !== render.dead) tell('empty', { filters: dead });
+    render.dead = dead;
 
     // prices for the chosen option
     $$('[data-opt]').forEach(function (el) { el.classList.toggle('on', el.dataset.opt === state.opt); });
@@ -542,16 +547,18 @@ if (typeof module !== 'undefined') module.exports = Logic;
       if (!dlg.open) dlg.showModal();
       loadStreets();
     };
-    var choose = function (p) { asking = false; remember(p.id === 'typed' ? JSON.stringify({ name: p.name, lat: p.lat, lon: p.lon }) : p.id); dlg.close(); set({ place: p }); };
+    var choose = function (p) { asking = false; tell('place', { how: p.id === 'typed' ? 'street' : 'area' }); remember(p.id === 'typed' ? JSON.stringify({ name: p.name, lat: p.lat, lon: p.lon }) : p.id); dlg.close(); set({ place: p }); };
     // Used on this page only: never sent and never stored.
     var locate = function (done, failed) {
+      var no = failed;
+      failed = function () { tell('place', { how: 'location refused' }); no(); };
       if (!navigator.geolocation) return failed();
       navigator.geolocation.getCurrentPosition(function (pos) {
         done({ id: 'me', name: T.placeMe, lat: pos.coords.latitude, lon: pos.coords.longitude });
       }, failed, { timeout: 10000, maximumAge: 300000 });
     };
     // Forgetting the earlier place lets the next page use the own location too, if the browser may give it.
-    var useMine = function (p) { asking = false; remember(''); set({ place: p }); };
+    var useMine = function (p) { asking = false; tell('place', { how: 'own location' }); remember(''); set({ place: p }); };
     $('#place').addEventListener('click', function () { openPlaces(); });
     $('#place-clear').addEventListener('click', function () { asking = false; remember('off'); set({ place: null }); $('#place').focus(); });
     $('#near').addEventListener('click', function () {
