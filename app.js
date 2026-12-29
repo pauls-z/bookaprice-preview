@@ -48,6 +48,13 @@ var Logic = (function () {
   // A price next to the typical one: low, middle or high. Up to 15 % either way is "middle".
   function level(value, typical) { return value <= typical * 0.85 ? 'low' : value >= typical * 1.15 ? 'high' : 'mid'; }
 
+  // "Is my price fair?": a price somebody was offered, next to the comparable ones. Null when there are too few.
+  function fair(rows, opt, value) {
+    var s = stats(rows, opt);
+    if (s.typical === null || !(value > 0)) return null;
+    return { n: s.n, cheaper: rows.filter(function (r) { var c = comparable(r, opt); return c !== null && c < value; }).length, level: level(value, s.typical) };
+  }
+
   // ---------- Opening hours ----------
   // The time in Latvia, wherever the visitor is: { day: 0 = Monday, min, holiday(days from today) }.
   function clock(date) {
@@ -214,7 +221,7 @@ var Logic = (function () {
     });
   }
 
-  return { house: house, streets: streets, km: km, nearest: nearest, price: price, comparable: comparable, stats: stats, order: order, matches: matches, level: level, clock: clock, status: status, hoursOf: hoursOf, hoursText: hoursText, picks: picks, pickHtml: pickHtml, late: late, kmText: kmText, plural: plural, fill: fill, plain: plain };
+  return { house: house, streets: streets, km: km, nearest: nearest, price: price, comparable: comparable, stats: stats, order: order, matches: matches, level: level, fair: fair, clock: clock, status: status, hoursOf: hoursOf, hoursText: hoursText, picks: picks, pickHtml: pickHtml, late: late, kmText: kmText, plural: plural, fill: fill, plain: plain };
 })();
 if (typeof module !== 'undefined') module.exports = Logic;
 // Page behaviour. The pages work without it; this adds sorting, filters, distances from another
@@ -374,6 +381,13 @@ if (typeof module !== 'undefined') module.exports = Logic;
     $$('[data-set-opt]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.setOpt === state.opt)); });
     $$('[data-axis]').forEach(function (b) { b.setAttribute('aria-pressed', String(D.at[state.opt][b.dataset.axis] === b.dataset.v)); });
 
+    // the price check belongs to one option: another option clears its answer
+    if ($('#fair') && render.opt !== state.opt) {
+      $('#fair').hidden = !D.typ[state.opt];
+      $('#fair-out').textContent = ''; $('#fair-cheap').hidden = true;
+      render.opt = state.opt;
+    }
+
     // quick picks
     var won = Logic.picks(priced, state);
     $('#quick').hidden = !won.length || state.view === 'map';
@@ -473,6 +487,19 @@ if (typeof module !== 'undefined') module.exports = Logic;
       if (first) { first.tabIndex = -1; first.focus({ preventScroll: true }); }
     });
   });
+
+  // "Is my price fair?" The sum stays on the page: only the verdict is counted, never the amount.
+  if ($('#fair')) {
+    $('#fair-form').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var v = Number($('#fair-sum').value.replace(/[€\s]/g, '').replace(',', '.')), f = Logic.fair(priced, state.opt, v);
+      $('#fair-out').className = 'verdict ' + (f ? f.level : '');
+      $('#fair-out').innerHTML = f ? '<b>' + esc(T.fair[f.level]) + '</b> ' + esc(fill(f.cheaper ? T.fair.text : T.fair.best, { t: D.typ[state.opt], c: f.cheaper, n: f.n })) : esc(T.fair.wrong);
+      $('#fair-cheap').hidden = !f || !f.cheaper;
+      if (f) tell('use', { what: 'price check ' + f.level }); else $('#fair-sum').focus();
+    });
+    $('#fair-cheap').addEventListener('click', function () { set({ sort: 'price', view: 'list' }); $('.tools').scrollIntoView({ block: 'start' }); });
+  }
 
   // "How we know" opens the panel inside the row (or inside the card on the map).
   function toggle(a, open) {
