@@ -740,19 +740,11 @@ if (typeof module !== 'undefined') module.exports = Logic;
     var kept = true;
     try { kept = Boolean(localStorage.getItem(KEY)); } catch (e) { kept = false; }
     asking = !kept; // no place chosen yet: ask where the visitor is
-    // The browser asks for the location by itself, once per visit. If it was allowed before, it shows no question;
-    // after a "no" the question above the address field stays and nothing pops up again.
-    if (!kept) {
-      var auto = function () { locate(function (p) { if (asking) useMine(p); }, function () { /* the question stays */ }); };
-      var askOnce = function () {
-        try { if (sessionStorage.getItem('asked')) return; sessionStorage.setItem('asked', '1'); } catch (e) { return; }
-        auto();
-      };
-      if (navigator.permissions && navigator.permissions.query) {
-        navigator.permissions.query({ name: 'geolocation' }).then(function (x) {
-          if (x.state === 'granted') auto(); else if (x.state === 'prompt') askOnce();
-        }, askOnce);
-      } else askOnce();
+    // The browser's question only appears when the visitor presses "Near me". A location allowed earlier is used without one.
+    if (!kept && navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'geolocation' }).then(function (x) {
+        if (x.state === 'granted') locate(function (p) { if (asking) useMine(p); }, function () { /* the question on the page stays */ });
+      }, function () { /* not known: do not ask */ });
     }
   }
   document.addEventListener('visibilitychange', function () { if (!document.hidden) render(); }); // the hours move on
