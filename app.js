@@ -228,6 +228,7 @@ if (typeof module !== 'undefined') module.exports = Logic;
 // place, the map and the search on the home page. Built into app.js after src/logic.js.
 (function () {
   'use strict';
+  var campaign = (/[?&]utm_campaign=([a-z0-9_-]{1,40})(?=&|#|$)/i.exec(location.search) || [])[1] || ''; // read before the page tidies its address
   var tell = typeof Count === 'function' ? Count : function () { /* statistics are off, see src/count.js */ };
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
@@ -499,6 +500,56 @@ if (typeof module !== 'undefined') module.exports = Logic;
       if (f) tell('use', { what: 'price check ' + f.level }); else $('#fair-sum').focus();
     });
     $('#fair-cheap').addEventListener('click', function () { set({ sort: 'price', view: 'list' }); $('.tools').scrollIntoView({ block: 'start' }); });
+  }
+
+  // "Find me a free place": the answers go to our own address only; statistics never see them.
+  if ($('#find')) {
+    var F = T.findPlace, form = $('#find-form'), out = $('#find-out');
+    var pad = function (n) { return (n < 10 ? '0' : '') + n; }, day = new Date();
+    var today = day.getFullYear() + '-' + pad(day.getMonth() + 1) + '-' + pad(day.getDate());
+    form.elements.date.min = today;
+    $('#find-open').addEventListener('click', function () {
+      this.hidden = true; form.hidden = false; form.elements.date.focus();
+      tell('use', { what: 'find place opened' });
+    });
+    var failed = function (d) {
+      var lines = [[F.date, d.date], [F.children, d.children], [F.budget, d.budget], [F.wishes, d.wishes], [F.contact, d.contact]].filter(function (x) { return x[1]; }).map(function (x) { return x[0].replace(/ \(.*\)/, '') + ': ' + x[1]; });
+      out.innerHTML = esc(F.failed) + ' <a href="mailto:' + esc($('#find').dataset.mail) + '?subject=' + encodeURIComponent(F.open) + '&amp;body=' + encodeURIComponent(lines.join('\n')) + '">' + esc(F.mail) + '</a>';
+      tell('use', { what: 'find place failed' });
+    };
+    var wrong = function (d) {
+      if (!d.date || d.date < today) return 'date';
+      if (!/^\d+$/.test(d.children) || !Number(d.children) || Number(d.children) > 200) return 'children';
+      if (d.budget && (!/^\d+$/.test(d.budget) || !Number(d.budget) || Number(d.budget) > 10000)) return 'budget';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.contact) && !/^\+?[\d\s()-]{8,20}$/.test(d.contact)) return 'contact';
+      return '';
+    };
+    var complain = function (name) {
+      out.textContent = F.wrong[name];
+      form.elements[name].setAttribute('aria-invalid', 'true'); form.elements[name].focus();
+    };
+    form.addEventListener('input', function (e) {
+      if (e.target.hasAttribute('aria-invalid')) { e.target.removeAttribute('aria-invalid'); out.textContent = ''; }
+    });
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var d = { service: document.body.dataset.service, lang: document.documentElement.lang }, bad;
+      ['date', 'children', 'budget', 'wishes', 'contact', 'website'].forEach(function (n) { d[n] = form.elements[n].value.trim(); form.elements[n].removeAttribute('aria-invalid'); });
+      d.budget = d.budget.replace(/[€\s]/g, '');
+      d.campaign = campaign;
+      out.textContent = '';
+      if ((bad = wrong(d))) { complain(bad); return; }
+      var b = $('#find-send');
+      b.disabled = true; b.textContent = F.sending;
+      fetch(D.ask, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(d) }).then(function (r) {
+        return r.json().then(function (j) { return j; }, function () { return {}; });
+      }).then(function (j) {
+        b.disabled = false; b.textContent = F.send;
+        if (j.ok) { form.hidden = true; out.textContent = F.done; tell('contact', { kind: 'request', list: 'page' }); }
+        else if (j.wrong && F.wrong[j.wrong]) complain(j.wrong);
+        else failed(d);
+      }).catch(function () { b.disabled = false; b.textContent = F.send; failed(d); });
+    });
   }
 
   // "How we know" opens the panel inside the row (or inside the card on the map).

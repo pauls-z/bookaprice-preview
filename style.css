@@ -118,6 +118,19 @@ button.chip:hover,a.chip:hover{background:var(--s1)}
 .js .optname{display:none}
 
 /* "Is my price fair?" */
+.find{margin-top:14px;padding:16px;border:1px solid var(--green);border-radius:14px;background:var(--card)}
+.find h2{font-size:18px}
+.find>p{margin:4px 0 12px}
+.find form p{margin-top:12px}
+.find label{display:block;font-size:14px;color:var(--muted);margin-bottom:4px}
+.find input{box-sizing:border-box;width:100%;min-width:0;min-height:48px;padding:0 14px;border:1px solid var(--line-2);border-radius:12px;background:#fff;color:var(--ink);font:inherit;font-size:16px}
+.find input[aria-invalid]{border-color:#a3260f}
+.find .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.find #find-send{margin-top:16px}
+.find [hidden]{display:none}
+.find .verdict{margin:12px 0 0}
+.find .verdict:empty{display:none}
+@media (min-width:700px){.find form,.find #find-open{max-width:520px}}
 .fair{margin-top:14px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
 .fair[hidden]{display:none}
 .fair summary{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 16px;cursor:pointer;font-weight:600;font-size:15px;list-style:none}
